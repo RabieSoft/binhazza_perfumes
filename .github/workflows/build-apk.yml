@@ -1,0 +1,73 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - 'catalog.json'
+      - 'catalog-img/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Inject repository info for live catalog
+        run: |
+          sed -i "s|repo: \"[^\"]*\"|repo: \"${{ github.repository }}\"|; s|branch: \"[^\"]*\"|branch: \"${{ github.ref_name }}\"|" app/src/main/assets/www/config.js
+          grep -n "remote:" app/src/main/assets/www/config.js
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk BinHazza.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BinHazza-APK
+          path: BinHazza.apk
+
+      - name: Publish APK as a release (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: بن هزاع للعطور - نسخة ${{ github.run_number }}
+          files: BinHazza.apk
+
+      - name: Print links and publish-token steps
+        run: |
+          REPO="${{ github.repository }}"
+          {
+            echo "## ✅ تم بناء التطبيق"
+            echo ""
+            echo "### 1) رابط تحميل التطبيق (APK)"
+            echo "https://github.com/$REPO/releases/tag/build-${{ github.run_number }}"
+            echo ""
+            echo "### 2) رمز النشر لتحديث المنتجات من لوحة الإدارة"
+            echo "GitHub لا يسمح لأي workflow بإنشاء رمز شخصي، لكن هذه الروابط تفتح صفحة الإنشاء وقد ملأت بياناتها مسبقًا. اضغط Generate ثم انسخ الرمز وألصقه في تبويب النشر:"
+            echo ""
+            echo "- رمز دقيق (موصى به): https://github.com/settings/personal-access-tokens/new?name=BinHazza-Publish&description=Publish+catalog+from+app&contents=write&expires_in=365"
+            echo "  - اختر Only select repositories ثم **$REPO**، وتأكد أن Contents = Read and write."
+            echo "- رمز كلاسيكي (أسهل): https://github.com/settings/tokens/new?scopes=repo&description=BinHazza-Publish&default_expires_at=none"
+            echo ""
+            echo "### 3) بيانات تبويب النشر في التطبيق"
+            echo "- المستودع: \`$REPO\`"
+            echo "- الفرع: \`${{ github.ref_name }}\`"
+            echo "- فتح لوحة الإدارة: اضغط على شعار بن هزاع 7 مرات"
+          } >> "$GITHUB_STEP_SUMMARY"
