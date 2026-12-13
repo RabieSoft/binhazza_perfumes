@@ -72,7 +72,7 @@
     h += '<p class="ad-note">' + cat.products.length + " منتج — التعديلات تُحفظ هنا على جوالك، ثم اذهب إلى «النشر» لتظهر للزبائن.</p>";
     list.forEach(function (p) {
       var v = p.variants && p.variants[0] ? p.variants[0].price : 0;
-      h += '<div class="ad-row"><div class="ad-th">' + B.art(p, "a" + p.id) + '</div><div class="ad-mid"><b>' + esc(p.name) + "</b><small>" + esc(B.catName(p.cat)) + " · " + B.money(v) + "</small>" +
+      h += '<div class="ad-row"><div class="ad-th">' + B.art(p, "a" + p.id) + '</div><div class="ad-mid"><b>' + esc(p.name) + "</b><small>" + esc(B.catName(p.cat)) + " · " + B.money(v, "YER") + "</small>" +
         (p.hidden ? '<em class="ad-b">مخفي</em>' : "") + (p.soldOut ? '<em class="ad-b">نفد</em>' : "") + '</div>' +
         '<div class="ad-act"><button data-a="edit" data-id="' + p.id + '">تعديل</button><button data-a="del" data-id="' + p.id + '" class="' + (delArm === p.id ? "arm" : "") + '">' + (delArm === p.id ? "تأكيد الحذف" : "حذف") + "</button></div></div>";
     });
@@ -94,8 +94,11 @@
       f("الوصف", '<textarea id="f_desc" rows="3">' + esc(p.desc || "") + "</textarea>");
     h += '<div class="lbl">الأحجام / الخيارات والأسعار</div>';
     p.variants.forEach(function (v, i) {
-      h += '<div class="ad-var"><input id="v_l' + i + '" placeholder="الحجم (50 مل)" value="' + esc(v.label) + '"><input id="v_p' + i + '" inputmode="numeric" placeholder="تجزئة" value="' + (v.price || "") + '"><input id="v_w' + i + '" inputmode="numeric" placeholder="جملة" value="' + (v.wholesale || "") + '">' +
-        (p.variants.length > 1 ? '<button data-a="rmvar" data-i="' + i + '" aria-label="حذف">✕</button>' : "") + "</div>";
+      h += '<div class="ad-var"><input id="v_l' + i + '" class="vl" placeholder="الحجم (50 مل)" value="' + esc(v.label) + '">' +
+        (p.variants.length > 1 ? '<button data-a="rmvar" data-i="' + i + '" aria-label="حذف">✕</button>' : "") +
+        '<input id="v_p' + i + '" inputmode="decimal" placeholder="تجزئة ر.ي" value="' + (v.price || "") + '">' +
+        '<input id="v_s' + i + '" inputmode="decimal" placeholder="تجزئة ر.س" value="' + (v.sar || "") + '">' +
+        '<input id="v_w' + i + '" inputmode="decimal" placeholder="جملة ر.ي" value="' + (v.wholesale || "") + '"></div>';
     });
     h += '<button class="chip" data-a="addvar" style="margin:4px 0 8px">+ خيار آخر</button>';
     h += f("السعر قبل الخصم (اختياري)", '<input id="f_old" inputmode="numeric" value="' + (p.oldPrice || "") + '">') +
@@ -115,7 +118,17 @@
   function readForm() {
     var p = ed; if (!$("#f_name")) return;
     p.name = val("f_name").trim(); p.cat = val("f_cat"); p.brand = val("f_brand").trim(); p.desc = val("f_desc").trim();
-    p.variants = p.variants.map(function (v, i) { return { label: val("v_l" + i).trim(), price: num("v_p" + i), wholesale: num("v_w" + i) || undefined }; });
+    p.variants = p.variants.map(function (v, i) {
+      var o = { label: val("v_l" + i).trim(), price: num("v_p" + i), sar: num("v_s" + i) || undefined, wholesale: num("v_w" + i) || undefined };
+      if (v.wsar) o.wsar = v.wsar;
+      var r = B.rate();
+      if (r > 0) {
+        if (o.price && !o.sar) o.sar = Math.round(o.price / r * 100) / 100;
+        else if (o.sar && !o.price) o.price = Math.round(o.sar * r / 100) * 100;
+        if (o.wholesale) o.wsar = Math.round(o.wholesale / r * 100) / 100; else delete o.wsar;
+      }
+      return o;
+    });
     p.oldPrice = num("f_old") || undefined; p.badge = val("f_badge").trim() || undefined;
     var n = { top: val("n_top").trim(), heart: val("n_heart").trim(), base: val("n_base").trim() };
     p.notes = (n.top || n.heart || n.base) ? n : undefined;
@@ -125,7 +138,7 @@
   function saveProd() {
     readForm(); var p = ed;
     if (!p.name) return B.toast("اكتب اسم المنتج");
-    if (!p.variants.length || !p.variants[0].price) return B.toast("اكتب السعر");
+    if (!p.variants.length || !p.variants[0].price) return B.toast("اكتب السعر (يمني أو سعودي مع ضبط سعر الصرف)");
     p.variants = p.variants.map(function (v) { v.label = v.label || "قطعة"; return v; });
     if (edNew) { p.id = cat.products.reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1; cat.products.unshift(p); }
     else cat.products = cat.products.map(function (x) { return x.id === p.id ? p : x; });
@@ -133,6 +146,7 @@
   }
 
   function drawSettings() {
+    var payTxt = (S.payments || []).map(function (p) { return [p.bank, p.cur || "", p.number, p.holder || ""].join(" | "); }).join("\n");
     var coup = Object.keys(S.coupons || {}).map(function (k) { return k + "=" + S.coupons[k]; }).join("\n");
     var h = '<h3 class="ad-h">إعدادات المحل</h3>' +
       f("رقم واتساب (دولي بدون +)", '<input id="s_wa" inputmode="numeric" value="' + esc(S.whatsapp) + '">') +
@@ -140,9 +154,11 @@
       f("العنوان", '<input id="s_ad" value="' + esc(S.address) + '">') +
       f("الشعار النصي", '<input id="s_tg" value="' + esc(S.tagline) + '">') +
       f("إعلان أعلى الصفحة الرئيسية (اتركه فارغًا لإخفائه)", '<input id="s_an" value="' + esc(S.announce || "") + '">') +
-      f("رسوم التوصيل", '<input id="s_df" inputmode="numeric" value="' + S.deliveryFee + '">') +
-      f("توصيل مجاني فوق مبلغ", '<input id="s_fo" inputmode="numeric" value="' + S.freeDeliveryOver + '">') +
-      f("رسوم تغليف الهدية", '<input id="s_gf" inputmode="numeric" value="' + S.giftWrapFee + '">') +
+      f("سعر الصرف: 1 ريال سعودي = كم ريال يمني (اتركه فارغًا للحساب التلقائي)", '<input id="s_rate" inputmode="decimal" value="' + (S.rate || "") + '">') +
+      f("رسوم التوصيل (ر.ي)", '<input id="s_df" inputmode="numeric" value="' + S.deliveryFee + '">') +
+      f("توصيل مجاني فوق مبلغ (ر.ي)", '<input id="s_fo" inputmode="numeric" value="' + S.freeDeliveryOver + '">') +
+      f("رسوم تغليف الهدية (ر.ي)", '<input id="s_gf" inputmode="numeric" value="' + S.giftWrapFee + '">') +
+      f("حسابات الدفع (سطر لكل حساب: البنك | YER أو SAR أو فارغ | رقم الحساب | اسم صاحب الحساب)", '<textarea id="s_pay" rows="5" dir="rtl">' + esc(payTxt) + "</textarea>") +
       f("أكواد الخصم (سطر لكل كود: CODE=10)", '<textarea id="s_cp" rows="3">' + esc(coup) + "</textarea>") +
       '<button class="btn block" data-a="savesettings">حفظ الإعدادات</button>' +
       '<h3 class="ad-h" style="margin-top:22px">تغيير رمز الدخول</h3>' + f("الرمز الجديد", '<input id="s_pin" type="password" maxlength="40">') +
@@ -154,7 +170,12 @@
     val("s_cp").split("\n").forEach(function (l) { var a = l.split("="); var k = (a[0] || "").trim().toUpperCase(), n = parseFloat(a[1]); if (k && !isNaN(n)) cp[k] = n; });
     cat.settings.whatsapp = val("s_wa").replace(/\D/g, ""); cat.settings.phones = val("s_ph").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
     cat.settings.address = val("s_ad").trim(); cat.settings.tagline = val("s_tg").trim(); cat.settings.announce = val("s_an").trim();
-    cat.settings.deliveryFee = num("s_df"); cat.settings.freeDeliveryOver = num("s_fo"); cat.settings.giftWrapFee = num("s_gf"); cat.settings.coupons = cp;
+    cat.settings.payments = val("s_pay").split("\n").map(function (l) {
+      var x = l.split("|").map(function (t) { return t.trim(); });
+      var cu = (x[1] || "").toUpperCase(); if (cu !== "YER" && cu !== "SAR") cu = "";
+      return x[0] && x[2] ? { bank: x[0], cur: cu, number: x[2].replace(/\s/g, ""), holder: x[3] || "" } : null;
+    }).filter(Boolean);
+    cat.settings.rate = num("s_rate"); cat.settings.deliveryFee = num("s_df"); cat.settings.freeDeliveryOver = num("s_fo"); cat.settings.giftWrapFee = num("s_gf"); cat.settings.coupons = cp;
     commit(); B.toast("تم حفظ الإعدادات");
   }
 
